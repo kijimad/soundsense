@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"sync"
 )
 
 const (
@@ -17,6 +18,9 @@ const (
 type AudioCapture struct {
 	cmd    *exec.Cmd
 	stdout io.ReadCloser
+	mu     sync.Mutex
+	latest [samplesPerReport]byte
+	ready  bool
 }
 
 func StartCapture(source string) (*AudioCapture, error) {
@@ -43,13 +47,32 @@ func StartCapture(source string) (*AudioCapture, error) {
 		return nil, fmt.Errorf("start parec: %w (is pulseaudio-utils installed?)", err)
 	}
 
-	return &AudioCapture{cmd: cmd, stdout: stdout}, nil
+	ac := &AudioCapture{cmd: cmd, stdout: stdout}
+	go ac.readLoop()
+	return ac, nil
 }
 
-// ReadSamples reads exactly 64 bytes of audio (32 stereo s8 frames).
+// readLoop continuously reads from parec, always keeping only the latest chunk.
+func (ac *AudioCapture) readLoop() {
+	var tmp [samplesPerReport]byte
+	for {
+		_, err := io.ReadFull(ac.stdout, tmp[:])
+		if err != nil {
+			return
+		}
+		ac.mu.Lock()
+		ac.latest = tmp
+		ac.ready = true
+		ac.mu.Unlock()
+	}
+}
+
+// ReadSamples copies the most recent 64 bytes of audio into buf.
 func (ac *AudioCapture) ReadSamples(buf []byte) error {
-	_, err := io.ReadFull(ac.stdout, buf[:samplesPerReport])
-	return err
+	ac.mu.Lock()
+	copy(buf[:samplesPerReport], ac.latest[:])
+	ac.mu.Unlock()
+	return nil
 }
 
 func (ac *AudioCapture) Close() error {

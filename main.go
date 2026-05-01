@@ -34,6 +34,7 @@ func main() {
 	defer ac.Close()
 
 	audioBuf := make([]byte, samplesPerReport)
+	comp := NewCompressor()
 
 	for {
 		ds, devPath := connectDualSense(*device, done)
@@ -65,10 +66,11 @@ func main() {
 					return
 				}
 
-				// u8 → s8 conversion
+				// u8 → s8 conversion + compress
 				for i := range audioBuf {
 					audioBuf[i] ^= 0x80
 				}
+				comp.Process(audioBuf)
 
 				if err := ds.SendAudio(audioBuf); err != nil {
 					fmt.Printf("\nDisconnected: %v\n", err)
