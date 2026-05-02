@@ -57,10 +57,11 @@ func main() {
 				return
 			}
 
-			// u8 → s8 conversion + compress
+			// u8 → s8 conversion
 			for i := range audioBuf {
 				audioBuf[i] ^= 0x80
 			}
+
 			comp.Process(audioBuf)
 
 			if err := ds.SendAudio(audioBuf); err != nil {

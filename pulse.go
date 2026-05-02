@@ -7,11 +7,9 @@ import (
 )
 
 const (
-	hapticRate     = 3000
-	hapticChannels = 2
-	hapticFormat   = "u8" // unsigned 8-bit (parec doesn't support s8)
-	// 64 bytes per report = 32 stereo frames at 3000Hz
-	samplesPerReport = 64
+	hapticRate       = 3000
+	hapticChannels   = 2
+	samplesPerReport = 64 // 32 stereo frames at 3000Hz
 )
 
 type AudioCapture struct {
@@ -26,7 +24,7 @@ func StartCapture(source string) (*AudioCapture, error) {
 	}
 
 	args := []string{
-		fmt.Sprintf("--format=%s", hapticFormat),
+		fmt.Sprintf("--format=%s", "u8"),
 		fmt.Sprintf("--channels=%d", hapticChannels),
 		fmt.Sprintf("--rate=%d", hapticRate),
 		fmt.Sprintf("--device=%s", source),
@@ -45,7 +43,7 @@ func StartCapture(source string) (*AudioCapture, error) {
 		return nil, fmt.Errorf("start parec: %w (is pulseaudio-utils installed?)", err)
 	}
 
-	// Buffer 1 frame: readLoop produces, ticker consumes.
+	// Buffer 1 frame: readLoop produces, main loop consumes.
 	// If consumer is slow, readLoop drops oldest to stay real-time.
 	ac := &AudioCapture{cmd: cmd, stdout: stdout, frames: make(chan [samplesPerReport]byte, 1)}
 	go ac.readLoop()
