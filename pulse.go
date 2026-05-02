@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"sync"
 )
 
 const (
@@ -18,9 +17,7 @@ const (
 type AudioCapture struct {
 	cmd    *exec.Cmd
 	stdout io.ReadCloser
-	mu     sync.Mutex
-	latest [samplesPerReport]byte
-	ready  bool
+	frames chan [samplesPerReport]byte
 }
 
 func StartCapture(source string) (*AudioCapture, error) {
@@ -35,6 +32,7 @@ func StartCapture(source string) (*AudioCapture, error) {
 		fmt.Sprintf("--device=%s", source),
 		"--raw",
 		"--latency-msec=1",
+		"--process-time-msec=1",
 	}
 
 	cmd := exec.Command("parec", args...)
@@ -47,31 +45,41 @@ func StartCapture(source string) (*AudioCapture, error) {
 		return nil, fmt.Errorf("start parec: %w (is pulseaudio-utils installed?)", err)
 	}
 
-	ac := &AudioCapture{cmd: cmd, stdout: stdout}
+	// Buffer 1 frame: readLoop produces, ticker consumes.
+	// If consumer is slow, readLoop drops oldest to stay real-time.
+	ac := &AudioCapture{cmd: cmd, stdout: stdout, frames: make(chan [samplesPerReport]byte, 1)}
 	go ac.readLoop()
 	return ac, nil
 }
 
-// readLoop continuously reads from parec, always keeping only the latest chunk.
+// readLoop continuously reads from parec and sends frames to the channel.
+// If the channel is full (consumer not ready), it drains the old frame first
+// to ensure we always have the freshest data without accumulating lag.
 func (ac *AudioCapture) readLoop() {
 	var tmp [samplesPerReport]byte
 	for {
 		_, err := io.ReadFull(ac.stdout, tmp[:])
 		if err != nil {
+			close(ac.frames)
 			return
 		}
-		ac.mu.Lock()
-		ac.latest = tmp
-		ac.ready = true
-		ac.mu.Unlock()
+		select {
+		case ac.frames <- tmp:
+		default:
+			// Drop the old frame, push the new one
+			<-ac.frames
+			ac.frames <- tmp
+		}
 	}
 }
 
-// ReadSamples copies the most recent 64 bytes of audio into buf.
+// ReadSamples receives the next audio frame. Blocks until data is available.
 func (ac *AudioCapture) ReadSamples(buf []byte) error {
-	ac.mu.Lock()
-	copy(buf[:samplesPerReport], ac.latest[:])
-	ac.mu.Unlock()
+	frame, ok := <-ac.frames
+	if !ok {
+		return fmt.Errorf("audio capture closed")
+	}
+	copy(buf[:samplesPerReport], frame[:])
 	return nil
 }
 

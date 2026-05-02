@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// Same interval as SAxense: 1e9 * 64 / (3000 * 2) ns
-const sendInterval = 10_666_666 * time.Nanosecond
-
 func main() {
 	device := flag.String("device", "", "hidraw device path (auto-detect if empty)")
 	source := flag.String("source", "", "PulseAudio source (default: @DEFAULT_MONITOR@)")
@@ -44,40 +41,32 @@ func main() {
 		fmt.Printf("DualSense found: %s\n", devPath)
 		fmt.Println("Streaming audio haptics... (Ctrl+C to stop)")
 
-		// Drain any buffered audio data before starting timed loop
-		for range 10 {
-			ac.ReadSamples(audioBuf)
-		}
-
 		disconnected := false
-		ticker := time.NewTicker(sendInterval)
 		for !disconnected {
 			select {
 			case <-done:
 				fmt.Println("\nStopping...")
-				ticker.Stop()
 				ds.Close()
 				return
-			case <-ticker.C:
-				if err := ac.ReadSamples(audioBuf); err != nil {
-					log.Printf("audio read error: %v", err)
-					ticker.Stop()
-					ds.Close()
-					return
-				}
+			default:
+			}
 
-				// u8 → s8 conversion + compress
-				for i := range audioBuf {
-					audioBuf[i] ^= 0x80
-				}
-				comp.Process(audioBuf)
+			if err := ac.ReadSamples(audioBuf); err != nil {
+				log.Printf("audio read error: %v", err)
+				ds.Close()
+				return
+			}
 
-				if err := ds.SendAudio(audioBuf); err != nil {
-					fmt.Printf("\nDisconnected: %v\n", err)
-					ticker.Stop()
-					ds.Close()
-					disconnected = true
-				}
+			// u8 → s8 conversion + compress
+			for i := range audioBuf {
+				audioBuf[i] ^= 0x80
+			}
+			comp.Process(audioBuf)
+
+			if err := ds.SendAudio(audioBuf); err != nil {
+				fmt.Printf("\nDisconnected: %v\n", err)
+				ds.Close()
+				disconnected = true
 			}
 		}
 	}
