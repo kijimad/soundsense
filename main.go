@@ -32,6 +32,8 @@ func main() {
 
 	audioBuf := make([]byte, samplesPerReport)
 	comp := NewCompressor()
+	haptic := NewHapticOverlay()
+	haptic.StartEvdev()
 
 	for {
 		ds, devPath := connectDualSense(*device, done)
@@ -63,6 +65,7 @@ func main() {
 			}
 
 			comp.Process(audioBuf)
+			haptic.Overlay(audioBuf)
 
 			if err := ds.SendAudio(audioBuf); err != nil {
 				fmt.Printf("\nDisconnected: %v\n", err)
