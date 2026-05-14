@@ -43,16 +43,11 @@ func StartCapture(source string) (*AudioCapture, error) {
 		return nil, fmt.Errorf("start parec: %w (is pulseaudio-utils installed?)", err)
 	}
 
-	// Buffer 1 frame: readLoop produces, main loop consumes.
-	// If consumer is slow, readLoop drops oldest to stay real-time.
 	ac := &AudioCapture{cmd: cmd, stdout: stdout, frames: make(chan [samplesPerReport]byte, 1)}
 	go ac.readLoop()
 	return ac, nil
 }
 
-// readLoop continuously reads from parec and sends frames to the channel.
-// If the channel is full (consumer not ready), it drains the old frame first
-// to ensure we always have the freshest data without accumulating lag.
 func (ac *AudioCapture) readLoop() {
 	var tmp [samplesPerReport]byte
 	for {
@@ -64,14 +59,12 @@ func (ac *AudioCapture) readLoop() {
 		select {
 		case ac.frames <- tmp:
 		default:
-			// Drop the old frame, push the new one
 			<-ac.frames
 			ac.frames <- tmp
 		}
 	}
 }
 
-// ReadSamples receives the next audio frame. Blocks until data is available.
 func (ac *AudioCapture) ReadSamples(buf []byte) error {
 	frame, ok := <-ac.frames
 	if !ok {
